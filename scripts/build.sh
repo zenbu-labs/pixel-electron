@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
-# Build patched Electron for macOS arm64 and produce release assets.
+# Build patched Electron for the host platform and produce release assets.
 # Usage: build.sh <version, e.g. 43.1.1> <output dir>
 #
 # Produces in <output dir>:
-#   electron-v<version>-darwin-arm64.zip   (official asset naming)
-#   SHASUMS256.txt
+#   electron-v<version>-<platform>.zip   (official asset naming)
+#   SHASUMS256.txt                       (this platform's asset only)
 #
 # Environment:
 #   ELECTRON_BUILD_DIR  work dir for depot_tools + checkout (default ~/.pixel-electron-build)
 #   GN_BUILD_TYPE       release (default) or testing
+#   SKIP_BUILD_DEPS     1 to skip chromium's install-build-deps.sh on linux
 set -euo pipefail
 
 VERSION="${1:?usage: build.sh <electron version> <output dir>}"
 OUT_DIR="${2:?usage: build.sh <electron version> <output dir>}"
+
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) PLATFORM="darwin-arm64"; GN_SUBDIR="mac" ;;
+  Linux-x86_64) PLATFORM="linux-x64"; GN_SUBDIR="linux64" ;;
+  *) echo "build.sh: unsupported host $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+esac
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${ELECTRON_BUILD_DIR:-$HOME/.pixel-electron-build}"
 GN_BUILD_TYPE="${GN_BUILD_TYPE:-release}"
@@ -43,6 +50,11 @@ echo "== gclient sync v$VERSION =="
 gclient sync -f --with_branch_heads --with_tags --no-history -j8 \
   --revision "src/electron@v$VERSION"
 
+if [ "$PLATFORM" != "darwin-arm64" ] && [ "${SKIP_BUILD_DEPS:-0}" != "1" ]; then
+  echo "== install chromium build deps =="
+  sudo "$WORK/electron/src/build/install-build-deps.sh" --no-prompt
+fi
+
 echo "== apply patches =="
 cd "$WORK/electron/src/electron"
 git checkout -- .
@@ -60,7 +72,7 @@ git -C electron pack-refs --all || true
 export CHROMIUM_BUILDTOOLS_PATH="$PWD/buildtools"
 # the checkout's own pinned binaries: the depot_tools gn/ninja wrappers
 # require a bootstrapped depot_tools python that we deliberately skip
-GN="$PWD/buildtools/mac/gn"
+GN="$PWD/buildtools/$GN_SUBDIR/gn"
 NINJA="$PWD/third_party/ninja/ninja"
 # no-history checkouts have no git tags, so electron would stamp itself
 # v0.0.0-no-git-tag-found without the explicit version override
@@ -70,10 +82,14 @@ echo "== ninja (this is the long part) =="
 "$NINJA" -C out/Build electron
 "$NINJA" -C out/Build electron:electron_dist_zip
 
-ASSET="electron-v$VERSION-darwin-arm64.zip"
+ASSET="electron-v$VERSION-$PLATFORM.zip"
 cp out/Build/dist.zip "$OUT_DIR/$ASSET"
 cd "$OUT_DIR"
-shasum -a 256 "$ASSET" | awk '{print $1 " *" $2}' > SHASUMS256.txt
+if command -v sha256sum >/dev/null; then
+  sha256sum "$ASSET" | awk '{print $1 " *" $2}' > SHASUMS256.txt
+else
+  shasum -a 256 "$ASSET" | awk '{print $1 " *" $2}' > SHASUMS256.txt
+fi
 
 echo "== artifacts =="
 ls -la "$OUT_DIR"
