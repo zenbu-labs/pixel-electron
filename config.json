@@ -1,5 +1,8 @@
 {
-  "platforms": ["darwin-arm64"],
+  "platforms": [
+    "darwin-arm64",
+    "linux-x64"
+  ],
   "supported_majors": 2,
   "minimum_version": "43.1.1"
 }
