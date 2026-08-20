@@ -1,0 +1,70 @@
+--- a/shell/browser/osr/osr_render_widget_host_view.h
++++ b/shell/browser/osr/osr_render_widget_host_view.h
+@@ -233,6 +233,7 @@
+   void ReleaseResize();
+   void SynchronizeVisualProperties();
+ 
++  bool ShouldRouteEvents() const;
+   void SendMouseEvent(const blink::WebMouseEvent& event);
+   void SendMouseWheelEvent(const blink::WebMouseWheelEvent& event);
+ 
+--- a/shell/browser/osr/osr_render_widget_host_view.cc
++++ b/shell/browser/osr/osr_render_widget_host_view.cc
+@@ -24,6 +24,7 @@
+ #include "components/viz/common/frame_sinks/delay_based_time_source.h"
+ #include "components/viz/common/quads/compositor_render_pass.h"
+ #include "content/browser/renderer_host/render_widget_host_delegate.h"  // nogncheck
++#include "content/browser/renderer_host/render_widget_host_input_event_router.h"  // nogncheck
+ #include "content/browser/renderer_host/render_widget_host_owner_delegate.h"  // nogncheck
+ #include "content/common/input/synthetic_gesture.h"  // nogncheck
+ #include "content/common/input/synthetic_gesture_target.h"
+@@ -761,6 +762,16 @@
+   }
+ 
+   ResizeRootLayer(true);
++}
++
++bool OffScreenRenderWidgetHostView::ShouldRouteEvents() const {
++  if (!render_widget_host_ || !render_widget_host_->delegate())
++    return false;
++  if (!render_widget_host_->delegate()->IsWidgetForPrimaryMainFrame(
++          render_widget_host_)) {
++    return false;
++  }
++  return !!render_widget_host_->delegate()->GetInputEventRouter();
+ }
+ 
+ void OffScreenRenderWidgetHostView::SendMouseEvent(
+@@ -798,6 +809,16 @@
+ 
+   if (!render_widget_host_)
+     return;
++
++  if (ShouldRouteEvents()) {
++    // RouteMouseEvent takes a non-const pointer but only passes it on as a
++    // const reference, so copying to a local is enough.
++    blink::WebMouseEvent routed_event(event);
++    render_widget_host_->delegate()->GetInputEventRouter()->RouteMouseEvent(
++        this, &routed_event, ui::LatencyInfo());
++    return;
++  }
++
+   render_widget_host_->ForwardMouseEvent(event);
+ }
+ 
+@@ -880,7 +901,15 @@
+     }
+   }
+   if (!render_widget_host_)
++    return;
++  if (ShouldRouteEvents()) {
++    blink::WebMouseWheelEvent routed_event(mouse_wheel_event);
++    render_widget_host_->delegate()
++        ->GetInputEventRouter()
++        ->RouteMouseWheelEvent(this, &routed_event, ui::LatencyInfo());
+     return;
++  }
++
+   render_widget_host_->ForwardWheelEvent(event);
+ }
+ 
