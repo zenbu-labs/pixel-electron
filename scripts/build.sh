@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Build patched Electron for the host platform and produce release assets.
-# Usage: build.sh <version, e.g. 43.1.1> <output dir>
 #
 # Produces in <output dir>:
 #   electron-v<version>-<platform>.zip   (official asset naming)
@@ -12,14 +10,25 @@
 #   SKIP_BUILD_DEPS     1 to skip chromium's install-build-deps.sh on linux
 set -euo pipefail
 
-VERSION="${1:?usage: build.sh <electron version> <output dir>}"
-OUT_DIR="${2:?usage: build.sh <electron version> <output dir>}"
+VERSION="${1:?usage: build.sh <electron version> <output dir> [platform]}"
+OUT_DIR="${2:?usage: build.sh <electron version> <output dir> [platform]}"
 
 case "$(uname -s)-$(uname -m)" in
-  Darwin-arm64) PLATFORM="darwin-arm64"; GN_SUBDIR="mac" ;;
-  Linux-x86_64) PLATFORM="linux-x64"; GN_SUBDIR="linux64" ;;
+  Darwin-arm64) HOST="darwin-arm64"; GN_SUBDIR="mac" ;;
+  Darwin-x86_64) HOST="darwin-x64"; GN_SUBDIR="mac" ;;
+  Linux-x86_64) HOST="linux-x64"; GN_SUBDIR="linux64" ;;
   *) echo "build.sh: unsupported host $(uname -s)-$(uname -m)" >&2; exit 1 ;;
 esac
+PLATFORM="${3:-$HOST}"
+
+GN_TARGET_CPU=""
+if [ "$PLATFORM" != "$HOST" ]; then
+  case "$HOST/$PLATFORM" in
+    darwin-arm64/darwin-x64) GN_TARGET_CPU=' target_cpu="x64"' ;;
+    darwin-x64/darwin-arm64) GN_TARGET_CPU=' target_cpu="arm64"' ;;
+    *) echo "build.sh: cannot build $PLATFORM on a $HOST host" >&2; exit 1 ;;
+  esac
+fi
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${ELECTRON_BUILD_DIR:-$HOME/.pixel-electron-build}"
 GN_BUILD_TYPE="${GN_BUILD_TYPE:-release}"
@@ -50,7 +59,7 @@ echo "== gclient sync v$VERSION =="
 gclient sync -f --with_branch_heads --with_tags --no-history -j8 \
   --revision "src/electron@v$VERSION"
 
-if [ "$PLATFORM" != "darwin-arm64" ] && [ "${SKIP_BUILD_DEPS:-0}" != "1" ]; then
+if [ "$HOST" = linux-x64 ] && [ "${SKIP_BUILD_DEPS:-0}" != "1" ]; then
   echo "== install chromium build deps =="
   sudo "$WORK/electron/src/build/install-build-deps.sh" --no-prompt
 fi
@@ -76,14 +85,24 @@ GN="$PWD/buildtools/$GN_SUBDIR/gn"
 NINJA="$PWD/third_party/ninja/ninja"
 # no-history checkouts have no git tags, so electron would stamp itself
 # v0.0.0-no-git-tag-found without the explicit version override
-"$GN" gen out/Build --args="import(\"//electron/build/args/$GN_BUILD_TYPE.gn\") use_remoteexec=false override_electron_version=\"$VERSION\""
+BUILD="out/$PLATFORM"
+"$GN" gen "$BUILD" --args="import(\"//electron/build/args/$GN_BUILD_TYPE.gn\") use_remoteexec=false override_electron_version=\"$VERSION\"$GN_TARGET_CPU"
 
 echo "== ninja (this is the long part) =="
-"$NINJA" -C out/Build electron
-"$NINJA" -C out/Build electron:electron_dist_zip
+"$NINJA" -C "$BUILD" electron
+"$NINJA" -C "$BUILD" electron:electron_dist_zip
+
+if [ "$GN_SUBDIR" = mac ]; then
+  WANT=x86_64; [ "$PLATFORM" = darwin-arm64 ] && WANT=arm64
+  GOT="$(lipo -archs "$BUILD/Electron.app/Contents/MacOS/Electron")"
+  if [ "$GOT" != "$WANT" ]; then
+    echo "build.sh: built a $GOT Electron but $PLATFORM needs $WANT" >&2
+    exit 1
+  fi
+fi
 
 ASSET="electron-v$VERSION-$PLATFORM.zip"
-cp out/Build/dist.zip "$OUT_DIR/$ASSET"
+cp "$BUILD/dist.zip" "$OUT_DIR/$ASSET"
 cd "$OUT_DIR"
 if command -v sha256sum >/dev/null; then
   sha256sum "$ASSET" | awk '{print $1 " *" $2}' > SHASUMS256.txt

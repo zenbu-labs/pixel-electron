@@ -1,6 +1,7 @@
 {
   "platforms": [
     "darwin-arm64",
+    "darwin-x64",
     "linux-x64"
   ],
   "supported_majors": 2,
