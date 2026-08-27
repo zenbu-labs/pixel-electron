@@ -86,7 +86,7 @@ NINJA="$PWD/third_party/ninja/ninja"
 # no-history checkouts have no git tags, so electron would stamp itself
 # v0.0.0-no-git-tag-found without the explicit version override
 BUILD="out/$PLATFORM"
-"$GN" gen "$BUILD" --args="import(\"//electron/build/args/$GN_BUILD_TYPE.gn\") use_remoteexec=false override_electron_version=\"$VERSION\"$GN_TARGET_CPU"
+"$GN" gen "$BUILD" --args="import(\"//electron/build/args/$GN_BUILD_TYPE.gn\") use_remoteexec=false override_electron_version=\"$VERSION\" enable_dsyms=false symbol_level=0$GN_TARGET_CPU"
 
 echo "== ninja (this is the long part) =="
 "$NINJA" -C "$BUILD" electron
