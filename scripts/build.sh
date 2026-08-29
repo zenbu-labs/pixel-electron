@@ -26,6 +26,7 @@ if [ "$PLATFORM" != "$HOST" ]; then
   case "$HOST/$PLATFORM" in
     darwin-arm64/darwin-x64) GN_TARGET_CPU=' target_cpu="x64"' ;;
     darwin-x64/darwin-arm64) GN_TARGET_CPU=' target_cpu="arm64"' ;;
+    linux-x64/linux-arm64) GN_TARGET_CPU=' target_cpu="arm64"' ;;
     *) echo "build.sh: cannot build $PLATFORM on a $HOST host" >&2; exit 1 ;;
   esac
 fi
@@ -64,6 +65,11 @@ if [ "$HOST" = linux-x64 ] && [ "${SKIP_BUILD_DEPS:-0}" != "1" ]; then
   sudo "$WORK/electron/src/build/install-build-deps.sh" --no-prompt
 fi
 
+if [ "$PLATFORM" = linux-arm64 ]; then
+  echo "== install arm64 sysroot =="
+  python3 "$WORK/electron/src/build/linux/sysroot_scripts/install-sysroot.py" --arch=arm64
+fi
+
 echo "== apply patches =="
 cd "$WORK/electron/src/electron"
 git checkout -- .
@@ -95,11 +101,17 @@ echo "== ninja (this is the long part) =="
 if [ "$GN_SUBDIR" = mac ]; then
   WANT=x86_64; [ "$PLATFORM" = darwin-arm64 ] && WANT=arm64
   GOT="$(lipo -archs "$BUILD/Electron.app/Contents/MacOS/Electron")"
-  if [ "$GOT" != "$WANT" ]; then
+else
+  WANT=x86-64; [ "$PLATFORM" = linux-arm64 ] && WANT=aarch64
+  GOT="$(file -b "$BUILD/electron")"
+fi
+case "$GOT" in
+  *"$WANT"*) ;;
+  *)
     echo "build.sh: built a $GOT Electron but $PLATFORM needs $WANT" >&2
     exit 1
-  fi
-fi
+    ;;
+esac
 
 ASSET="electron-v$VERSION-$PLATFORM.zip"
 cp "$BUILD/dist.zip" "$OUT_DIR/$ASSET"
