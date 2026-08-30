@@ -67,7 +67,9 @@ fi
 
 if [ "$PLATFORM" = linux-arm64 ]; then
   echo "== install arm64 sysroot =="
-  python3 "$WORK/electron/src/build/linux/sysroot_scripts/install-sysroot.py" --arch=arm64
+  python3 "$WORK/electron/src/build/linux/sysroot_scripts/install-sysroot.py" \
+    --sysroots-json-path="$WORK/electron/src/electron/script/sysroots.json" \
+    --arch=arm64
 fi
 
 echo "== apply patches =="
